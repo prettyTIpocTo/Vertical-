@@ -1,0 +1,68 @@
+openapi: 3.1.0
+info:
+  title: Vertical Climbing Client API
+  version: 0.1.0
+servers:
+  - url: https://api.vertical.example/v1
+paths:
+  /slots:
+    get:
+      summary: List training slots
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: format, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Slots
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/TrainingSlot' } }
+  /bookings:
+    post:
+      summary: Atomically create a booking
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBooking' }
+      responses:
+        '201': { description: Created }
+        '409': { description: Slot or equipment unavailable }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    TrainingSlot:
+      type: object
+      required: [id, startAt, format, instructor, capacity, availablePlaces, status, prices]
+      properties:
+        id: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        format: { type: string, enum: [beginner, rope] }
+        zoneName: { type: string }
+        address: { type: string }
+        instructor: { type: object, properties: { id: { type: string }, name: { type: string } } }
+        capacity: { type: integer, minimum: 1, maximum: 16 }
+        availablePlaces: { type: integer, minimum: 0 }
+        shoesAvailable: { type: integer, minimum: 0 }
+        harnessesAvailable: { type: integer, minimum: 0 }
+        status: { type: string, enum: [scheduled, cancelled, completed] }
+        cancellationReason: { type: [string, 'null'] }
+        prices:
+          type: object
+          properties:
+            trainingMinor: { type: integer, minimum: 0 }
+            shoesMinor: { type: integer, minimum: 0 }
+            harnessMinor: { type: integer, minimum: 0 }
+            currency: { type: string, const: RUB }
+    CreateBooking:
+      type: object
+      required: [slotId, rentShoes, rentHarness]
+      properties:
+        slotId: { type: string, format: uuid }
+        rentShoes: { type: boolean }
+        rentHarness: { type: boolean }
