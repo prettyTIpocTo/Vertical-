@@ -1,68 +1,321 @@
 openapi: 3.1.0
 info:
   title: Vertical Climbing Client API
-  version: 0.1.0
+  version: 1.0.0
+  description: |
+    Клиентский API скалодрома «Вертикаль». Контракт расширяет техническую основу
+    SUP-backend: сохраняет OTP, Bearer-сессии, идемпотентность и бронирования,
+    но вводит два независимых вида снаряжения, оценки и push-токены.
 servers:
   - url: https://api.vertical.example/v1
+security:
+  - bearerAuth: []
 paths:
-  /slots:
-    get:
-      summary: List training slots
-      parameters:
-        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
-        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
-        - { name: format, in: query, schema: { type: string } }
-      responses:
-        '200':
-          description: Slots
-          content:
-            application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/TrainingSlot' } }
-  /bookings:
+  /auth/request-code:
     post:
-      summary: Atomically create a booking
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      summary: Запросить одноразовый код
+      security: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CreateBooking' }
+            schema: { $ref: '#/components/schemas/RequestCodeRequest' }
       responses:
-        '201': { description: Created }
-        '409': { description: Slot or equipment unavailable }
+        '200':
+          description: Код создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RequestCodeResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /auth/verify-code:
+    post:
+      summary: Подтвердить OTP и открыть сессию
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyCodeRequest' }
+      responses:
+        '200':
+          description: Вход выполнен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyCodeResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /auth/logout:
+    post:
+      summary: Завершить сессию
+      responses:
+        '204': { description: Сессия завершена }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/push-tokens:
+    post:
+      summary: Зарегистрировать push-токен устройства
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushToken' }
+      responses:
+        '204': { description: Токен зарегистрирован идемпотентно }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      summary: Удалить push-токен устройства
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushToken' }
+      responses:
+        '204': { description: Токен удалён идемпотентно }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /profile:
+    get:
+      summary: Получить профиль клиента
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /slots:
+    get:
+      summary: Получить расписание
+      description: По умолчанию backend применяет диапазон от текущего момента до +7 дней.
+      parameters:
+        - { name: date_from, in: query, schema: { type: string, format: date-time } }
+        - { name: date_to, in: query, schema: { type: string, format: date-time } }
+        - { name: format, in: query, schema: { $ref: '#/components/schemas/TrainingFormat' } }
+        - { name: instructor_id, in: query, schema: { type: string, format: uuid } }
+        - { name: only_available, in: query, schema: { type: boolean, default: true } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Слоты по возрастанию start_at
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/TrainingSlot' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /slots/{slot_id}:
+    get:
+      summary: Получить актуальную карточку слота
+      parameters:
+        - { $ref: '#/components/parameters/SlotId' }
+      responses:
+        '200':
+          description: Слот
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrainingSlot' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /bookings:
+    get:
+      summary: Получить бронирования текущего клиента
+      responses:
+        '200':
+          description: Бронирования
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Атомарно создать бронь
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+      responses:
+        '201':
+          description: Бронь создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /bookings/{booking_id}/cancel:
+    post:
+      summary: Отменить бронь клиента
+      parameters:
+        - { $ref: '#/components/parameters/BookingId' }
+      responses:
+        '200':
+          description: Обновлённая бронь
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /bookings/{booking_id}/rating:
+    post:
+      summary: Оценить инструктора после завершённой тренировки
+      parameters:
+        - { $ref: '#/components/parameters/BookingId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRatingRequest' }
+      responses:
+        '201':
+          description: Оценка сохранена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rating' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 components:
   securitySchemes:
-    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: opaque }
+  parameters:
+    SlotId: { name: slot_id, in: path, required: true, schema: { type: string, format: uuid } }
+    BookingId: { name: booking_id, in: path, required: true, schema: { type: string, format: uuid } }
   schemas:
-    TrainingSlot:
+    RequestCodeRequest:
       type: object
-      required: [id, startAt, format, instructor, capacity, availablePlaces, status, prices]
+      required: [phone]
+      properties:
+        phone: { type: string, pattern: '^\+[1-9][0-9]{1,14}$', example: '+79991234567' }
+    RequestCodeResponse:
+      type: object
+      required: [ttl_seconds, resend_after_seconds]
+      properties:
+        ttl_seconds: { type: integer, example: 300 }
+        resend_after_seconds: { type: integer, example: 60 }
+        code: { type: string, pattern: '^[0-9]{4,6}$', description: Только для demo-среды }
+    VerifyCodeRequest:
+      type: object
+      required: [phone, code]
+      properties:
+        phone: { type: string, pattern: '^\+[1-9][0-9]{1,14}$' }
+        code: { type: string, pattern: '^[0-9]{4,6}$' }
+    VerifyCodeResponse:
+      type: object
+      required: [access_token, client]
+      properties:
+        access_token: { type: string }
+        expires_in: { type: integer, minimum: 1 }
+        client: { $ref: '#/components/schemas/Client' }
+        is_new: { type: boolean }
+    Client:
+      type: object
+      required: [id, phone]
       properties:
         id: { type: string, format: uuid }
-        startAt: { type: string, format: date-time }
-        format: { type: string, enum: [beginner, rope] }
-        zoneName: { type: string }
-        address: { type: string }
-        instructor: { type: object, properties: { id: { type: string }, name: { type: string } } }
-        capacity: { type: integer, minimum: 1, maximum: 16 }
-        availablePlaces: { type: integer, minimum: 0 }
-        shoesAvailable: { type: integer, minimum: 0 }
-        harnessesAvailable: { type: integer, minimum: 0 }
-        status: { type: string, enum: [scheduled, cancelled, completed] }
-        cancellationReason: { type: [string, 'null'] }
-        prices:
-          type: object
-          properties:
-            trainingMinor: { type: integer, minimum: 0 }
-            shoesMinor: { type: integer, minimum: 0 }
-            harnessMinor: { type: integer, minimum: 0 }
-            currency: { type: string, const: RUB }
-    CreateBooking:
+        phone: { type: string }
+        name: { type: [string, 'null'], maxLength: 100 }
+    PushToken:
       type: object
-      required: [slotId, rentShoes, rentHarness]
+      required: [token, platform]
       properties:
-        slotId: { type: string, format: uuid }
-        rentShoes: { type: boolean }
-        rentHarness: { type: boolean }
+        token: { type: string, minLength: 1 }
+        platform: { type: string, enum: [web, ios, android] }
+    TrainingFormat: { type: string, enum: [beginner, rope] }
+    Instructor:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        avatar_url: { type: [string, 'null'], format: uri }
+    Prices:
+      type: object
+      required: [training_minor, shoes_minor, harness_minor, currency]
+      properties:
+        training_minor: { type: integer, minimum: 0 }
+        shoes_minor: { type: integer, minimum: 0 }
+        harness_minor: { type: integer, minimum: 0 }
+        currency: { type: string, const: RUB }
+    TrainingSlot:
+      type: object
+      required: [id, start_at, duration_minutes, format, zone_name, address, instructor, capacity, available_places, shoes_available, harnesses_available, status, prices]
+      properties:
+        id: { type: string, format: uuid }
+        start_at: { type: string, format: date-time }
+        duration_minutes: { type: integer, minimum: 1 }
+        format: { $ref: '#/components/schemas/TrainingFormat' }
+        zone_name: { type: string }
+        address: { type: string }
+        instructor: { $ref: '#/components/schemas/Instructor' }
+        capacity: { type: integer, minimum: 1, maximum: 16 }
+        available_places: { type: integer, minimum: 0 }
+        shoes_available: { type: integer, minimum: 0 }
+        harnesses_available: { type: integer, minimum: 0 }
+        status: { type: string, enum: [scheduled, cancelled, completed] }
+        cancellation_reason: { type: [string, 'null'] }
+        prices: { $ref: '#/components/schemas/Prices' }
+    CreateBookingRequest:
+      type: object
+      required: [slot_id, rent_shoes, rent_harness]
+      properties:
+        slot_id: { type: string, format: uuid }
+        rent_shoes: { type: boolean }
+        rent_harness: { type: boolean }
+    Booking:
+      type: object
+      required: [id, slot, rent_shoes, rent_harness, total_minor, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        slot: { $ref: '#/components/schemas/TrainingSlot' }
+        rent_shoes: { type: boolean }
+        rent_harness: { type: boolean }
+        total_minor: { type: integer, minimum: 0 }
+        status: { type: string, enum: [confirmed, cancelled_by_client, late_cancelled, cancelled_by_gym, completed] }
+        cancellation_reason: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        rating: { anyOf: [{ $ref: '#/components/schemas/Rating' }, { type: 'null' }] }
+    CreateRatingRequest:
+      type: object
+      required: [score]
+      properties:
+        score: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, maxLength: 500 }
+    Rating:
+      type: object
+      required: [id, booking_id, instructor_id, score, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        booking_id: { type: string, format: uuid }
+        instructor_id: { type: string, format: uuid }
+        score: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, 'null'], maxLength: 500 }
+        created_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: { type: object, additionalProperties: true }
+  responses:
+    BadRequest: { description: Некорректный запрос, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: Требуется авторизация, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Ресурс не найден, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: Конфликт состояния или ресурсов, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Gone: { description: Слот отменён или уже начался, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    ValidationError: { description: Ошибка бизнес-валидации, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    TooManyRequests: { description: Слишком много запросов, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
