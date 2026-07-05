@@ -53,3 +53,4 @@
 - `docs/requirements/requirements-registry.md`
 - `docs/requirements/user-stories.md`
 - `docs/requirements/use-cases.md`
+- `docs/requirements/customer-questions.md`
