@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, type GymApi } from './api'
-import { bookingTotal, canRate, filterSlots, formatMoney, isLateCancellation } from './domain'
+import { bookingTotal, canRate, filterSlots, formatMoney, isLateCancellation, normalizePhone, validateOtp, validatePhone, validateRating } from './domain'
 import type { Booking, ClientSession, TrainingSlot } from './types'
 import './styles.css'
 
@@ -70,22 +70,26 @@ function AuthScreen({ service, onSuccess }: { service: GymApi; onSuccess: (sessi
   const [demoCode, setDemoCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const normalizedPhone = `+${phone.replace(/\D/g, '')}`
+  const normalizedPhone = normalizePhone(phone)
+  const phoneError = validatePhone(normalizedPhone)
+  const codeError = validateOtp(code)
 
   const requestCode = async () => {
     setBusy(true); setError('')
+    if (phoneError) return setError(phoneError)
     try { const result = await service.requestCode(normalizedPhone); setDemoCode(result.demoCode ?? ''); setStep('code') }
     catch (e) { setError(e instanceof Error ? e.message : 'Не удалось отправить код') }
     finally { setBusy(false) }
   }
   const verify = async () => {
     setBusy(true); setError('')
+    if (codeError) return setError(codeError)
     try { onSuccess(await service.verifyCode(normalizedPhone, code)) }
     catch (e) { setError(e instanceof Error ? e.message : 'Не удалось войти') }
     finally { setBusy(false) }
   }
 
-  return <main className="auth-page"><section className="auth-card"><span className="eyebrow">скалодром «Вертикаль»</span><h1>{step === 'phone' ? 'Вход по телефону' : 'Введите код'}</h1><p>{step === 'phone' ? 'Записи и снаряжение будут привязаны к вашему профилю.' : `Код отправлен на ${normalizedPhone}`}</p>{step === 'phone' ? <label>Номер телефона<input aria-label="Номер телефона" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+7 999 123-45-67" /></label> : <label>Код из SMS<input aria-label="Код из SMS" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="1234" /></label>}{demoCode && <p className="demo-code">Учебный код: <strong>{demoCode}</strong></p>}{error && <p className="inline-error" role="alert">{error}</p>}<button className="primary" disabled={busy || (step === 'code' && code.length < 4)} onClick={step === 'phone' ? requestCode : verify}>{busy ? 'Подождите…' : step === 'phone' ? 'Получить код' : 'Войти'}</button>{step === 'code' && <button className="clear" onClick={() => { setStep('phone'); setCode(''); setError('') }}>Изменить номер</button>}</section></main>
+  return <main className="auth-page"><section className="auth-card"><span className="eyebrow">скалодром «Вертикаль»</span><h1>{step === 'phone' ? 'Вход по телефону' : 'Введите код'}</h1><p>{step === 'phone' ? 'Записи и снаряжение будут привязаны к вашему профилю.' : `Код отправлен на ${normalizedPhone}`}</p>{step === 'phone' ? <label>Номер телефона<input aria-label="Номер телефона" aria-describedby="phone-hint" inputMode="tel" autoComplete="tel" value={phone} maxLength={12} onChange={(e) => { setPhone(normalizePhone(e.target.value)); setError('') }} placeholder="+79991234567" /><small id="phone-hint" className={phoneError ? 'field-error' : 'field-ok'}>{phoneError ?? 'Номер заполнен верно'}</small></label> : <label>Код из SMS<input aria-label="Код из SMS" aria-describedby="code-hint" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError('') }} placeholder="1234" /><small id="code-hint" className={codeError ? 'field-error' : 'field-ok'}>{codeError ?? 'Код заполнен верно'}</small></label>}{demoCode && <p className="demo-code">Учебный код: <strong>{demoCode}</strong></p>}{error && <p className="inline-error" role="alert">{error}</p>}<button className="primary" disabled={busy || (step === 'phone' ? Boolean(phoneError) : Boolean(codeError))} onClick={step === 'phone' ? requestCode : verify}>{busy ? 'Подождите…' : step === 'phone' ? 'Получить код' : 'Войти'}</button>{step === 'code' && <button className="clear" onClick={() => { setStep('phone'); setCode(''); setError('') }}>Изменить номер</button>}</section></main>
 }
 
 function Bookings({ bookings, onCancel, onRate }: { bookings: Booking[]; onCancel: (b: Booking) => void; onRate: (id: string, score: number, comment: string) => Promise<void> }) {
@@ -94,6 +98,6 @@ function Bookings({ bookings, onCancel, onRate }: { bookings: Booking[]; onCance
 
 function RatingForm({ booking, onRate }: { booking: Booking; onRate: (id: string, score: number, comment: string) => Promise<void> }) {
   const [score, setScore] = useState(0), [comment, setComment] = useState(''), [error, setError] = useState('')
-  const submit = async () => { if (!score) return setError('Выберите количество звёзд'); try { await onRate(booking.id, score, comment) } catch (e) { setError(e instanceof Error ? e.message : 'Ошибка отправки') } }
+  const submit = async () => { const validationError = validateRating(score, comment); if (validationError) return setError(validationError); try { await onRate(booking.id, score, comment) } catch (e) { setError(e instanceof Error ? e.message : 'Ошибка отправки') } }
   return <div className="rating"><span>Как прошла тренировка?</span><div aria-label="Оценка">{[1,2,3,4,5].map((value) => <button aria-label={`${value} из 5`} className={value <= score ? 'chosen' : ''} key={value} onClick={() => setScore(value)}>★</button>)}</div><textarea maxLength={500} placeholder="Комментарий (необязательно)" value={comment} onChange={(e) => setComment(e.target.value)} />{error && <small className="inline-error">{error}</small>}<button className="secondary" onClick={submit}>Отправить оценку</button></div>
 }

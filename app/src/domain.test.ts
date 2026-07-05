@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookingTotal, canRate, filterSlots, isLateCancellation, localDateKey } from './domain'
+import { bookingTotal, canRate, filterSlots, isLateCancellation, localDateKey, normalizePhone, validateOtp, validatePhone, validateRating } from './domain'
 import type { Booking, TrainingSlot } from './types'
 
 const slot: TrainingSlot = { id: 's', startAt: '2026-07-06T21:00:00+03:00', durationMinutes: 90, format: 'beginner', zoneName: 'Боул', address: 'Адрес', instructor: { id: 'i', name: 'Анна' }, capacity: 8, availablePlaces: 2, shoesAvailable: 1, harnessesAvailable: 1, status: 'scheduled', prices: { trainingMinor: 160000, shoesMinor: 30000, harnessMinor: 25000, currency: 'RUB' } }
@@ -25,5 +25,18 @@ describe('domain rules', () => {
     const booking = { id: 'b', slot, status: 'completed', createdAt: '', rentShoes: false, rentHarness: false, totalMinor: 0 } as Booking
     expect(canRate(booking)).toBe(true)
     expect(canRate({ ...booking, rating: { score: 5 } })).toBe(false)
+  })
+  it('accepts only an eleven-digit Russian phone', () => {
+    expect(normalizePhone('+7 (999) 123-45-67')).toBe('+79991234567')
+    expect(validatePhone('+79991234567')).toBeNull()
+    expect(validatePhone('+7999123456')).toContain('11 цифр')
+    expect(validatePhone('+89991234567')).toContain('начинаться с 7')
+  })
+  it('validates OTP and rating payloads', () => {
+    expect(validateOtp('1234')).toBeNull()
+    expect(validateOtp('12ab')).not.toBeNull()
+    expect(validateRating(5, 'Хорошо')).toBeNull()
+    expect(validateRating(0, '')).not.toBeNull()
+    expect(validateRating(5, 'а'.repeat(501))).toContain('500')
   })
 })

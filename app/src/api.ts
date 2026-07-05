@@ -1,5 +1,5 @@
 import type { Booking, ClientSession, CreateBooking, RequestCodeResult, TrainingSlot } from './types'
-import { bookingTotal, isLateCancellation } from './domain'
+import { bookingTotal, isLateCancellation, validateOtp, validatePhone, validateRating } from './domain'
 
 export class ApiError extends Error {
   constructor(public code: string, message: string) { super(message) }
@@ -42,11 +42,14 @@ export class MemoryGymApi implements GymApi {
   getSession() { return this.session ? structuredClone(this.session) : null }
 
   async requestCode(phone: string) {
-    if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new ApiError('VALIDATION_ERROR', 'Введите телефон в международном формате')
+    const validationError = validatePhone(phone)
+    if (validationError) throw new ApiError('VALIDATION_ERROR', validationError)
     return { ttlSeconds: 300, resendAfterSeconds: 60, demoCode: '1234' }
   }
 
   async verifyCode(phone: string, code: string) {
+    const validationError = validatePhone(phone) ?? validateOtp(code)
+    if (validationError) throw new ApiError('VALIDATION_ERROR', validationError)
     if (code !== '1234') throw new ApiError('INVALID_CODE', 'Неверный или просроченный код')
     this.session = { accessToken: 'demo-token', client: { id: 'demo-client', phone, name: 'Алексей' } }
     return structuredClone(this.session)
@@ -95,7 +98,8 @@ export class MemoryGymApi implements GymApi {
     const booking = this.bookings.find((item) => item.id === id)
     if (!booking || booking.status !== 'completed') throw new ApiError('INVALID_STATUS', 'Оценка пока недоступна')
     if (booking.rating) throw new ApiError('ALREADY_RATED', 'Оценка уже отправлена')
-    if (!Number.isInteger(score) || score < 1 || score > 5) throw new ApiError('VALIDATION_ERROR', 'Выберите оценку от 1 до 5')
+    const validationError = validateRating(score, comment)
+    if (validationError) throw new ApiError('VALIDATION_ERROR', validationError)
     booking.rating = { score, comment: comment.trim() || undefined }
     return structuredClone(booking)
   }
@@ -147,11 +151,15 @@ export class RestGymApi implements GymApi {
   }
 
   async requestCode(phone: string) {
+    const validationError = validatePhone(phone)
+    if (validationError) throw new ApiError('VALIDATION_ERROR', validationError)
     const dto = await this.request<{ ttl_seconds: number; resend_after_seconds: number; code?: string }>('/auth/request-code', { method: 'POST', body: JSON.stringify({ phone }) })
     return { ttlSeconds: dto.ttl_seconds, resendAfterSeconds: dto.resend_after_seconds, demoCode: dto.code }
   }
 
   async verifyCode(phone: string, code: string) {
+    const validationError = validatePhone(phone) ?? validateOtp(code)
+    if (validationError) throw new ApiError('VALIDATION_ERROR', validationError)
     const dto = await this.request<{ access_token?: string; tokens?: { access_token: string }; client: ClientSession['client'] }>('/auth/verify-code', { method: 'POST', body: JSON.stringify({ phone, code }) })
     this.session = { accessToken: dto.access_token ?? dto.tokens?.access_token ?? '', client: dto.client }
     if (!this.session.accessToken) throw new ApiError('INVALID_RESPONSE', 'Backend не вернул access token')
@@ -179,6 +187,8 @@ export class RestGymApi implements GymApi {
   }
   async cancelBooking(id: string) { return mapBooking(await this.request<BookingDto>(`/bookings/${id}/cancel`, { method: 'POST' })) }
   async rateBooking(id: string, score: number, comment: string) {
+    const validationError = validateRating(score, comment)
+    if (validationError) throw new ApiError('VALIDATION_ERROR', validationError)
     await this.request(`/bookings/${id}/rating`, { method: 'POST', body: JSON.stringify({ score, comment: comment.trim() || undefined }) })
     return (await this.listBookings()).find((booking) => booking.id === id) ?? Promise.reject(new ApiError('NOT_FOUND', 'Бронь не найдена'))
   }

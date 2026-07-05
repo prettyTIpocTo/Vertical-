@@ -43,3 +43,26 @@ export function localDateKey(iso: string): string {
 }
 
 export const canRate = (booking: Booking) => booking.status === 'completed' && !booking.rating
+
+export function normalizePhone(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 11)
+  return `+${digits}`
+}
+
+export function validatePhone(value: string): string | null {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length !== 11) return 'Номер телефона должен содержать ровно 11 цифр'
+  if (!digits.startsWith('7')) return 'Номер телефона должен начинаться с 7'
+  return null
+}
+
+export function validateOtp(value: string): string | null {
+  if (!/^\d{4,6}$/.test(value)) return 'Код должен содержать от 4 до 6 цифр'
+  return null
+}
+
+export function validateRating(score: number, comment: string): string | null {
+  if (!Number.isInteger(score) || score < 1 || score > 5) return 'Выберите оценку от 1 до 5'
+  if (comment.length > 500) return 'Комментарий не должен превышать 500 символов'
+  return null
+}
