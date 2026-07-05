@@ -60,7 +60,11 @@ export class MemoryGymApi implements GymApi {
     booking.status = isLateCancellation(booking.slot.startAt) ? 'late_cancelled' : 'cancelled_by_client'
     if (booking.status === 'cancelled_by_client') {
       const slot = this.slots.find((item) => item.id === booking.slot.id)
-      if (slot) slot.availablePlaces += 1
+      if (slot) {
+        slot.availablePlaces += 1
+        if (booking.rentShoes) slot.shoesAvailable += 1
+        if (booking.rentHarness) slot.harnessesAvailable += 1
+      }
     }
     return structuredClone(booking)
   }
