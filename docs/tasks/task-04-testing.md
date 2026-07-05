@@ -10,11 +10,12 @@
 - [ручной отчёт](../testing/manual-test-report.md);
 - [BUG-01 — TypeScript build config](../bugs/BUG-01-typescript-build-config.md);
 - [BUG-02 — восстановление прокатного фонда](../bugs/BUG-02-cancellation-rental-inventory.md);
+- [BUG-03 — семидневный горизонт](../bugs/BUG-03-default-seven-day-horizon.md);
 - [все промпты задачи](../prompts/task-04-prompts.md).
 
 ## Автоматическая проверка
 
-- `npm.cmd test`: 2 файла, 9 тестов пройдено;
+- `npm.cmd test`: 2 файла, 11 тестов пройдено;
 - `npm.cmd run build`: production bundle создан;
 - `npm audit`: 0 известных уязвимостей на момент установки.
 
@@ -24,4 +25,4 @@
 
 ## Статус
 
-Задача выполнена. Два найденных дефекта исправлены отдельными коммитами с регрессией.
+Задача выполнена. Три найденных дефекта исправлены отдельными коммитами с регрессией.

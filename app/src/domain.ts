@@ -15,10 +15,25 @@ export function isLateCancellation(startAt: string, now = new Date()): boolean {
   return minutes >= 0 && minutes < 10
 }
 
-export function filterSlots(slots: TrainingSlot[], format: 'all' | TrainingSlot['format'], date: string): TrainingSlot[] {
-  return slots.filter((slot) => slot.status === 'scheduled'
-    && (format === 'all' || slot.format === format)
-    && (!date || localDateKey(slot.startAt) === date))
+export function filterSlots(
+  slots: TrainingSlot[],
+  format: 'all' | TrainingSlot['format'],
+  date: string,
+  now = new Date(),
+): TrainingSlot[] {
+  const horizonEnd = new Date(now)
+  horizonEnd.setDate(horizonEnd.getDate() + 7)
+
+  return slots.filter((slot) => {
+    const startsAt = new Date(slot.startAt)
+    const matchesPeriod = date
+      ? localDateKey(slot.startAt) === date
+      : startsAt >= now && startsAt <= horizonEnd
+
+    return slot.status === 'scheduled'
+      && (format === 'all' || slot.format === format)
+      && matchesPeriod
+  })
 }
 
 export function localDateKey(iso: string): string {
