@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, type GymApi } from './api'
 import { bookingTotal, canRate, filterSlots, formatMoney, isLateCancellation } from './domain'
-import type { Booking, TrainingSlot } from './types'
+import type { Booking, ClientSession, TrainingSlot } from './types'
 import './styles.css'
 
 const formatNames = { beginner: 'Для новичков', rope: 'С верёвкой' }
@@ -9,6 +9,7 @@ const statusNames = { confirmed: 'Подтверждена', cancelled_by_client
 const dateTime = (value: string) => new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 
 export default function App({ service = api }: { service?: GymApi }) {
+  const [session, setSession] = useState<ClientSession | null>(() => service.getSession())
   const [tab, setTab] = useState<'schedule' | 'bookings'>('schedule')
   const [slots, setSlots] = useState<TrainingSlot[]>([])
   const [bookings, setBookings] = useState<Booking[]>([])
@@ -24,7 +25,7 @@ export default function App({ service = api }: { service?: GymApi }) {
     catch { setError('Не удалось загрузить данные. Проверьте соединение.') }
     finally { setLoading(false) }
   }
-  useEffect(() => { void load() }, [service])
+  useEffect(() => { if (session) void load(); else setLoading(false) }, [service, session])
   const visible = useMemo(() => filterSlots(slots, format, date), [slots, format, date])
 
   const replaceBooking = (value: Booking) => setBookings((items) => items.map((item) => item.id === value.id ? value : item))
@@ -34,8 +35,10 @@ export default function App({ service = api }: { service?: GymApi }) {
     try { replaceBooking(await service.cancelBooking(booking.id)); await load() } catch (e) { alert(e instanceof Error ? e.message : 'Не удалось отменить запись') }
   }
 
+  if (!session) return <AuthScreen service={service} onSuccess={setSession} />
+
   return <main>
-    <header className="hero"><div><span className="eyebrow">скалодром</span><h1>Вертикаль</h1></div><div className="avatar" aria-label="Профиль">АК</div></header>
+    <header className="hero"><div><span className="eyebrow">скалодром</span><h1>Вертикаль</h1></div><button className="avatar" aria-label="Выйти из профиля" title="Выйти" onClick={async () => { await service.logout(); setSession(null) }}>{(session.client.name ?? session.client.phone).slice(0, 2).toUpperCase()}</button></header>
     <nav aria-label="Основная навигация"><button className={tab === 'schedule' ? 'active' : ''} onClick={() => setTab('schedule')}>Тренировки</button><button className={tab === 'bookings' ? 'active' : ''} onClick={() => setTab('bookings')}>Мои записи <b>{bookings.filter((b) => b.status === 'confirmed').length || ''}</b></button></nav>
 
     {loading && <section className="state" role="status">Загружаем зацепы и расписание…</section>}
@@ -57,7 +60,32 @@ export default function App({ service = api }: { service?: GymApi }) {
 function BookingDialog({ slot, onClose, onBook }: { slot: TrainingSlot; onClose: () => void; onBook: (shoes: boolean, harness: boolean) => Promise<void> }) {
   const [shoes, setShoes] = useState(false), [harness, setHarness] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const submit = async () => { setBusy(true); setError(''); try { await onBook(shoes, harness) } catch (e) { setError(e instanceof Error ? e.message : 'Ошибка') } finally { setBusy(false) } }
-  return <div className="backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="booking-title"><button className="close" aria-label="Закрыть" onClick={onClose}>×</button><span className="eyebrow">ваша тренировка</span><h2 id="booking-title">{dateTime(slot.startAt)}</h2><p>{formatNames[slot.format]} · {slot.zoneName}<br />Инструктор {slot.instructor.name}</p><fieldset><legend>Что подготовить?</legend><label><input type="checkbox" checked={shoes} disabled={!slot.shoesAvailable} onChange={(e) => setShoes(e.target.checked)} /> Скальники <span>+{formatMoney(slot.prices.shoesMinor)}</span></label><label><input type="checkbox" checked={harness} disabled={!slot.harnessesAvailable} onChange={(e) => setHarness(e.target.checked)} /> Страховочная система <span>+{formatMoney(slot.prices.harnessMinor)}</span></label></fieldset>{error && <p className="inline-error" role="alert">{error}</p>}<div className="total"><span>Итого</span><strong>{formatMoney(bookingTotal(slot, { rentShoes: shoes, rentHarness: harness }))}</strong></div><button className="primary" disabled={busy} onClick={submit}>{busy ? 'Бронируем…' : 'Подтвердить запись'}</button><small className="fineprint">Оплата на месте · отмена без предупреждения до 10 минут</small></section></div>
+  return <div className="backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="booking-title"><button className="close" aria-label="Закрыть" onClick={onClose}>×</button><span className="eyebrow">ваша тренировка</span><h2 id="booking-title">{dateTime(slot.startAt)}</h2><p>{formatNames[slot.format]} · {slot.zoneName}<br />{slot.address}<br />Инструктор {slot.instructor.name}</p><fieldset><legend>Что подготовить?</legend><label><input type="checkbox" checked={shoes} disabled={!slot.shoesAvailable} onChange={(e) => setShoes(e.target.checked)} /> Скальники <span>+{formatMoney(slot.prices.shoesMinor)}</span></label><label><input type="checkbox" checked={harness} disabled={!slot.harnessesAvailable} onChange={(e) => setHarness(e.target.checked)} /> Страховочная система <span>+{formatMoney(slot.prices.harnessMinor)}</span></label></fieldset>{error && <p className="inline-error" role="alert">{error}</p>}<div className="total"><span>Итого</span><strong>{formatMoney(bookingTotal(slot, { rentShoes: shoes, rentHarness: harness }))}</strong></div><button className="primary" disabled={busy} onClick={submit}>{busy ? 'Бронируем…' : 'Подтвердить запись'}</button><small className="fineprint">Оплата на месте · отмена без предупреждения до 10 минут</small></section></div>
+}
+
+function AuthScreen({ service, onSuccess }: { service: GymApi; onSuccess: (session: ClientSession) => void }) {
+  const [phone, setPhone] = useState('+7')
+  const [code, setCode] = useState('')
+  const [step, setStep] = useState<'phone' | 'code'>('phone')
+  const [demoCode, setDemoCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const normalizedPhone = `+${phone.replace(/\D/g, '')}`
+
+  const requestCode = async () => {
+    setBusy(true); setError('')
+    try { const result = await service.requestCode(normalizedPhone); setDemoCode(result.demoCode ?? ''); setStep('code') }
+    catch (e) { setError(e instanceof Error ? e.message : 'Не удалось отправить код') }
+    finally { setBusy(false) }
+  }
+  const verify = async () => {
+    setBusy(true); setError('')
+    try { onSuccess(await service.verifyCode(normalizedPhone, code)) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Не удалось войти') }
+    finally { setBusy(false) }
+  }
+
+  return <main className="auth-page"><section className="auth-card"><span className="eyebrow">скалодром «Вертикаль»</span><h1>{step === 'phone' ? 'Вход по телефону' : 'Введите код'}</h1><p>{step === 'phone' ? 'Записи и снаряжение будут привязаны к вашему профилю.' : `Код отправлен на ${normalizedPhone}`}</p>{step === 'phone' ? <label>Номер телефона<input aria-label="Номер телефона" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+7 999 123-45-67" /></label> : <label>Код из SMS<input aria-label="Код из SMS" inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="1234" /></label>}{demoCode && <p className="demo-code">Учебный код: <strong>{demoCode}</strong></p>}{error && <p className="inline-error" role="alert">{error}</p>}<button className="primary" disabled={busy || (step === 'code' && code.length < 4)} onClick={step === 'phone' ? requestCode : verify}>{busy ? 'Подождите…' : step === 'phone' ? 'Получить код' : 'Войти'}</button>{step === 'code' && <button className="clear" onClick={() => { setStep('phone'); setCode(''); setError('') }}>Изменить номер</button>}</section></main>
 }
 
 function Bookings({ bookings, onCancel, onRate }: { bookings: Booking[]; onCancel: (b: Booking) => void; onRate: (id: string, score: number, comment: string) => Promise<void> }) {

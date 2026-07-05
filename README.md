@@ -20,3 +20,13 @@ npm.cmd run dev
 ```
 
 Проверка: `npm.cmd test` и `npm.cmd run build`.
+
+По умолчанию используется автономный in-memory API. Для подключения расширенного backend:
+
+```powershell
+$env:VITE_USE_MOCKS='false'
+$env:VITE_API_URL='http://localhost:8080'
+npm.cmd run dev
+```
+
+Учебный OTP в mock-режиме: `1234`.

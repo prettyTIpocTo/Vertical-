@@ -32,3 +32,14 @@ export interface Booking {
 }
 
 export interface CreateBooking { slotId: string; rentShoes: boolean; rentHarness: boolean }
+
+export interface ClientSession {
+  accessToken: string
+  client: { id: string; phone: string; name?: string }
+}
+
+export interface RequestCodeResult {
+  ttlSeconds: number
+  resendAfterSeconds: number
+  demoCode?: string
+}
